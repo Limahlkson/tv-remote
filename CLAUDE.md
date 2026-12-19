@@ -1,7 +1,7 @@
 # TV Remote: handover
 
 Dave's Android app (vivo iQOO 12 Pro, Android 16, has IR blaster) that replaces two apps:
-Amazon's Fire TV remote and an IR remote for his Hisense TV. YouTube on the TV is watched in
+Amazon's Fire TV remote and an IR remote for his Hisense TV. Since v1.0.26 it also runs **Mom's TV** (a TCL). YouTube on the TV is watched in
 **SmartTube**, so search and channels go to SmartTube, never the YouTube app.
 
 ## How Dave likes to work
@@ -14,9 +14,19 @@ Amazon's Fire TV remote and an IR remote for his Hisense TV. YouTube on the TV i
   (`showStatus` / `showVoiceBanner` green, `failed` red, TV-menu amber, `flash` short green).
 - When a TV-side route keeps failing, ask for **his manual remote sequence** and implement exactly
   that. His sequences have worked every time; my guesses often didn't.
-- Last version sent: **v1.0.25**. Comments button confirmed working in v1.0.24.
+- Last version sent: **v1.0.26**. Comments button confirmed working in v1.0.24.
 - v1.0.25 added (not yet confirmed by Dave): header status bar, new reorder, tile colours, swap button,
   share-to-add errors now visible (they were hidden by the 1.5 s toast throttle).
+
+## Two TVs (v1.0.26, not yet confirmed by Dave)
+- Tap the name at the top = TV list: **My TV** (Fire TV + Hisense) / **Mom's TV** (TCL). Flag `momTv`, pref `tv`.
+- Mom's exact TCL model and system are unknown (photo showed only the logo). IR set 2 = TCL Google TV (RCA),
+  set 3 = TCL Roku; pref `irSetMom`. IR buttons need no setup.
+- Optional Wi-Fi link (`GoogleTvClient.java`, prefs `momIp`, `momLinked`, `gtvKey`, `gtvCert`): mic, typing,
+  channels, app tiles, play/pause. ⋮ has a switch to send all buttons by Wi-Fi (`momWifiButtons`); power and
+  Input are always IR. Google TV only: a Roku TCL would need Roku's own API (port 8060), not written.
+- Mom's mic tap opens a type-a-search box; hold = speech. Moon and comments buttons hide on Mom's TV.
+- Tested against a simulated TV made from tronikos/androidtvremote2's message files, never on a real TCL.
 
 ## Build
 - No Android SDK in the sandbox: build only on CI (`.github/workflows/build.yml`). CI downloads the
@@ -36,6 +46,7 @@ Amazon's Fire TV remote and an IR remote for his Hisense TV. YouTube on the TV i
 - `YouTubeAccount.java`: Google device sign-in + YouTube Data API subscriptions (needs his own client ID;
   he had to add himself as a test user).
 - `TvScreen.java`: uiautomator screen reading. No longer used by comments (it was unreliable).
+- `GoogleTvClient.java`, `GoogleTvDiscovery.java`: Mom's TV over Wi-Fi.
 - `Widgets.java`, `Icons.java`, `Discovery.java`.
 
 ## What each control does now

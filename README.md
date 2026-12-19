@@ -3,6 +3,8 @@
 One Android app for the living room: the Fire TV Stick remote and the Hisense TV's infrared
 power, volume, mute, channel and Input/AV buttons together.
 
+Also runs a second TV, **Mom's TV** (TCL): tap the name at the top to switch.
+
 Built for a vivo iQOO 12 Pro (has an IR blaster), Android 16.
 
 ## How it works
@@ -18,6 +20,10 @@ Built for a vivo iQOO 12 Pro (has an IR blaster), Android 16.
     Up 16, Down 17, Left 19, Right 18, OK 15, Back 48, Exit 5C
   - Set B: NEC address `04` – Power 08, Input 0B, Mute 09, Vol+ 02, Vol- 03, Ch+ 00, Ch- 01,
     Up 56, Down 57, Left 58, Right 59, OK 5A, Back 04, Exit 4D
+- **Mom's TV (TCL)** - RCA infrared at 38 kHz, address F (Flipper IRDB TCL 65C635K, checked against Tasmota's
+  TCL 55P715 / 55T8B), or the TCL Roku NEC set. Optional Wi-Fi link to Google TV / Android TV with the
+  Android TV Remote v2 protocol (pairing port 6467, control 6466, TLS client certificate, 6-character code):
+  voice and typed YouTube search, live typing, channels, app links, play/pause. No developer mode needed.
 - Pressing **Input/AV** switches the pad into *TV menu mode* for 12 s (amber), so swipes, taps and
   Back go to the TV by IR to pick the source. Tap the banner or Home to leave.
 - Phone volume buttons change the TV volume by IR while the app is open (can be turned off).
@@ -46,6 +52,8 @@ Layout: `app/src/main/java/com/dave/tvremote/`
 - `FireTvClient.java` – Fire TV API, wake, pairing, apps list
 - `IrRemote.java` – Hisense IR codes and NEC encoding
 - `Discovery.java` – SSDP scan for Fire TVs
+- `GoogleTvClient.java` – Google TV link and control (plain Java, no Android classes)
+- `GoogleTvDiscovery.java` – finds Google TVs (`_androidtvremote2._tcp`)
 - `VoiceEngine.java` – offline hold-to-talk speech recognition
 - `TvScreen.java` – comments button: checks SmartTube's PlaybackActivity is in front, reads the screen with
   `uiautomator dump`, finds the "Chat/Comments" control, steers focus with D-pad keys, presses OK

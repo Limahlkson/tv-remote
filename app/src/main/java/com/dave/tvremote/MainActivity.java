@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
     FrameLayout padArea;
     Widgets.TouchPad trackpad;
     Widgets.Dpad dpad;
-    Widgets.CircleButton backBtn;
+    Widgets.CircleButton backBtn, moonBtn, commentsBtn;
     LinearLayout tabContent;
     TextView[] tabViews = new TextView[3];
     int currentTab = 1;
@@ -87,7 +87,20 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("tvremote", MODE_PRIVATE);
         vibrator = getSystemService(Vibrator.class);
         ir = new IrRemote(this);
-        ir.setCodeSet(prefs.getInt("irSet", 0));
+        momTv = prefs.getInt("tv", 0) == 1;
+        gtv = new GoogleTvClient(new GoogleTvClient.Store() {
+            @Override
+            public String get(String key) {
+                return prefs.getString(key, null);
+            }
+
+            @Override
+            public void put(String key, String value) {
+                prefs.edit().putString(key, value).apply();
+            }
+        }, h::post);
+        gtv.configure(prefs.getString("momIp", null), prefs.getBoolean("momLinked", false));
+        gtv.setListener(this::onMomTvState);
         ftv = new FireTvClient();
         ftv.configure(prefs.getString("ip", null), prefs.getString("token", null), prefs.getString("mac", null));
         ftv.setListener(this::onFireTvStatus);
@@ -100,17 +113,27 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(CARD);
         setContentView(buildUi());
         applyControlStyle();
-        updateTitle();
+        applyTv();
 
-        if (!ftv.isPaired()) h.postDelayed(this::showDevicePicker, 600);
+        if (!momTv && !ftv.isPaired()) h.postDelayed(this::showDevicePicker, 600);
         handleShare(getIntent());
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (momTv) {
+            gtv.warmUp();
+            return;
+        }
         ftv.warmUp();
         if (ftv.isPaired() && apps == null) loadApps();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        gtv.disconnect(); // opened again as soon as the app is back or a button needs it
     }
 
     @Override
@@ -176,6 +199,7 @@ public class MainActivity extends Activity {
         FrameLayout header = new FrameLayout(this);
         Widgets.CircleButton moon = new Widgets.CircleButton(this, Icons.MOON, 0, TEXT).iconScale(0.5f)
                 .action(() -> ftvAction("sleep"), false);
+        moonBtn = moon;
         header.addView(moon, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.START | Gravity.CENTER_VERTICAL));
 
         LinearLayout titleRow = new LinearLayout(this);
@@ -193,7 +217,7 @@ public class MainActivity extends Activity {
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setPadding(dp(8), 0, 0, 0);
         titleRow.addView(title);
-        titleRow.setOnClickListener(v -> showDevicePicker());
+        titleRow.setOnClickListener(v -> showTvList());
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(-2, dp(48), Gravity.CENTER);
         tlp.leftMargin = dp(56);
         tlp.rightMargin = dp(56);
@@ -299,6 +323,7 @@ public class MainActivity extends Activity {
         padArea.addView(mic, micLp);
         Widgets.CircleButton comments = new Widgets.CircleButton(this, Icons.COMMENTS, BTN, TEXT)
                 .iconScale(0.36f).action(this::openComments, false);
+        commentsBtn = comments;
         FrameLayout.LayoutParams comLp = new FrameLayout.LayoutParams(side, side, Gravity.TOP | Gravity.END);
         comLp.topMargin = micLp.topMargin + side + dp(10);
         comLp.setMarginEnd(columnEnd);
@@ -313,7 +338,7 @@ public class MainActivity extends Activity {
         int[] mediaIcons = {Icons.REWIND, Icons.PLAY_PAUSE, Icons.FFWD};
         Runnable[] mediaDown = {
                 () -> scanPress(false, true),
-                () -> ftvCall(ftv::playPause),
+                this::playPausePressed,
                 () -> scanPress(true, true)
         };
         Runnable[] mediaUp = {() -> scanPress(false, false), null, () -> scanPress(true, false)};
@@ -374,7 +399,7 @@ public class MainActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER);
         top.addView(labelled(new Widgets.CircleButton(this, Icons.MENU, BTN, TEXT)
-                .action(() -> ftvAction("menu"), false), "Menu"), weight());
+                .action(this::menuPressed, false), "Menu"), weight());
         top.addView(labelled(new Widgets.CircleButton(this, Icons.GEAR, BTN, TEXT)
                 .action(this::openFireTvSettings, false), "Settings"), weight());
         top.addView(labelled(new Widgets.CircleButton(this, Icons.INPUT, BTN, TEXT)
@@ -479,7 +504,7 @@ public class MainActivity extends Activity {
         if (i == 0) {
             tabContent.addView(new PillButton(this, Icons.REWIND, () -> scanPress(false, true),
                     () -> scanPress(false, false)), pillLp());
-            tabContent.addView(pill(Icons.PLAY_PAUSE, () -> ftvCall(ftv::playPause)), pillLp());
+            tabContent.addView(pill(Icons.PLAY_PAUSE, this::playPausePressed), pillLp());
             tabContent.addView(new PillButton(this, Icons.FFWD, () -> scanPress(true, true),
                     () -> scanPress(true, false)), pillLp());
         } else if (i == 1) {
@@ -552,7 +577,10 @@ public class MainActivity extends Activity {
 
         List<String[]> tiles = new ArrayList<>();
         Map<String, String> iconUrls = new HashMap<>();
-        if (apps != null && !apps.isEmpty()) {
+        final String orderKey = momTv ? "order_apps_mom" : "order_apps";
+        if (momTv) {
+            for (String[] a : MOM_APPS) tiles.add(a);
+        } else if (apps != null && !apps.isEmpty()) {
             Map<String, FireTvClient.App> byId = new HashMap<>();
             for (FireTvClient.App a : apps) byId.put(a.id, a);
             for (FireTvClient.App a : apps) {
@@ -578,7 +606,7 @@ public class MainActivity extends Activity {
         } else {
             for (String[] f : FAVOURITES) tiles.add(f);
         }
-        applySavedOrder(tiles, t -> t[0], "order_apps");
+        applySavedOrder(tiles, t -> t[0], orderKey);
 
         for (String[] t : tiles) {
             FrameLayout tile = new FrameLayout(this);
@@ -620,12 +648,16 @@ public class MainActivity extends Activity {
                 }
             }
             final String pkg = t[0];
-            registerTile(tile, pkg, t[1], "order_apps", android.graphics.Color.parseColor(t[2]),
+            registerTile(tile, pkg, t[1], orderKey, android.graphics.Color.parseColor(t[2]),
                     android.graphics.Color.parseColor(t[3]), tv, iv);
             setupTile(tile, pkg, () -> {
+                if (momTv) {
+                    openMomApp(t);
+                    return;
+                }
                 buzz();
                 ftvCall(() -> ftv.launchApp(pkg));
-            }, hs, "order_apps");
+            }, hs, orderKey);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(104), dp(48));
             lp.setMargins(dp(5), 0, dp(5), 0);
             row.addView(tile, lp);
@@ -1013,7 +1045,7 @@ public class MainActivity extends Activity {
         ftv.loadApps((list, err) -> {
             if (list != null && !list.isEmpty()) {
                 apps = list;
-                if (currentTab == 1) selectTab(1);
+                if (currentTab == 1 && !momTv) selectTab(1);
             }
         });
     }
@@ -1029,6 +1061,10 @@ public class MainActivity extends Activity {
                 bumpTvMode();
                 return;
             }
+            if (momTv) {
+                irPress(IR_DIRS[dir], isRepeat);
+                return;
+            }
             if (isRepeat && ftv.busy()) return; // skip rather than pile up
             buzz();
             ftvAction(DIRS[dir], false);
@@ -1041,6 +1077,10 @@ public class MainActivity extends Activity {
                 bumpTvMode();
                 return;
             }
+            if (momTv) {
+                irPress(IrRemote.OK, false);
+                return;
+            }
             buzz();
             if (checkPaired()) ftv.keyed("select");
         }
@@ -1049,6 +1089,7 @@ public class MainActivity extends Activity {
     boolean scanHeld;
     boolean scanHeldForward;
     final Runnable scanSafety = () -> {
+        if (this.momScan != 0) momScanPress(false, false);
         if (scanHeld) {
             scanHeld = false;
             ftv.scanKey(scanHeldForward, false);
@@ -1057,6 +1098,10 @@ public class MainActivity extends Activity {
 
     /** Rewind / fast forward behave like the physical remote: tap to skip, hold to scrub. */
     void scanPress(boolean forward, boolean down) {
+        if (momTv || momScan != 0) {
+            momScanPress(forward, down);
+            return;
+        }
         if (down) {
             if (!checkPaired()) return;
             buzz();
@@ -1106,7 +1151,7 @@ public class MainActivity extends Activity {
         micHeld = true;
         lastHeard = null;
         recording = false;
-        if (!ftv.isPaired()) return;
+        if (!(momTv ? gtv.isLinked() : ftv.isPaired())) return;
         boolean haveMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 == android.content.pm.PackageManager.PERMISSION_GRANTED;
         if (haveMic && voice.state() == VoiceEngine.READY && !voice.isRecording()) {
@@ -1175,6 +1220,10 @@ public class MainActivity extends Activity {
     /** Tap: put the TV on the search box, ready for speech. */
     void tapOpenSearch() {
         if (!checkPaired()) return;
+        if (momTv) {
+            askYouTubeTyped();
+            return;
+        }
         if (adbReady() && searchUsesSmartTube()) {
             // SmartTube opens Search with the cursor in the box, from any screen
             openOnTv("https://www.youtube.com/tv?launch=voice", "Opening search…");
@@ -1193,7 +1242,7 @@ public class MainActivity extends Activity {
 
     /** Spoken words: type them into the search box that's already open, then Select to search. */
     void sendSpokenSearch(String q) {
-        if (adbReady() && searchUsesSmartTube()) {
+        if (momTv || (adbReady() && searchUsesSmartTube())) {
             openOnTv(resultsUrl(q), "Searching:  “" + q + "”");
             return;
         }
@@ -1393,7 +1442,7 @@ public class MainActivity extends Activity {
 
     void runYouTubeSearch(String q) {
         if (!checkPaired()) return;
-        if (adbReady() && searchUsesSmartTube()) {
+        if (momTv || (adbReady() && searchUsesSmartTube())) {
             openOnTv(resultsUrl(q), "Searching:  “" + q + "”");
             return;
         }
@@ -1658,6 +1707,10 @@ public class MainActivity extends Activity {
     void openOnTv(String url, String status) {
         if (url == null) {
             failed("no link for that channel");
+            return;
+        }
+        if (momTv) {
+            openOnMomTv(url, status);
             return;
         }
         showVoiceBanner(status);
@@ -2376,6 +2429,7 @@ public class MainActivity extends Activity {
 
     void inputPressed() {
         irPress(IrRemote.INPUT, false);
+        if (momTv) return; // the pad already moves around Mom's TV
         setTvMode(true);
     }
 
@@ -2383,6 +2437,8 @@ public class MainActivity extends Activity {
         if (tvMode) {
             irPress(IrRemote.BACK, false);
             bumpTvMode();
+        } else if (momTv) {
+            irPress(IrRemote.BACK, false);
         } else {
             ftvAction("back");
         }
@@ -2390,7 +2446,18 @@ public class MainActivity extends Activity {
 
     void homePressed() {
         if (tvMode) setTvMode(false);
-        ftvAction("home");
+        if (momTv) irPress(IrRemote.HOME, false);
+        else ftvAction("home");
+    }
+
+    void menuPressed() {
+        if (momTv) irPress(IrRemote.MENU, false);
+        else ftvAction("menu");
+    }
+
+    void playPausePressed() {
+        if (momTv) irPress(IrRemote.PLAY_PAUSE, false);
+        else ftvCall(ftv::playPause);
     }
 
     void setTvMode(boolean on) {
@@ -2415,10 +2482,23 @@ public class MainActivity extends Activity {
     }
 
     void irPress(int key, boolean fromRepeat) {
+        if (momTv && momKeyGoesByWifi(key)) {
+            if (fromRepeat && gtv.busy()) return;
+            buzz();
+            gtv.key(MOM_KEYS[key], GoogleTvClient.PRESS, momResult);
+            return;
+        }
         if (!ir.available()) {
             toast("This phone's IR blaster isn't available to apps");
             return;
         }
+        if (!ir.has(key)) {
+            failed(momTv && key == IrRemote.PLAY_PAUSE && !gtv.isLinked()
+                    ? "play/pause needs Wi-Fi (tap the name at the top), or press OK on the pad"
+                    : "this TV has no remote code for that button");
+            return;
+        }
+        if (momTv && fromRepeat && ir.busy()) return;
         buzz();
         ir.send(key);
     }
@@ -2438,12 +2518,21 @@ public class MainActivity extends Activity {
     }
 
     boolean checkPaired() {
+        if (momTv) {
+            if (gtv.isLinked()) return true;
+            failed("link " + MOM + " over Wi-Fi first (tap the name at the top)");
+            return false;
+        }
         if (ftv.isPaired()) return true;
         toast("Pair your Fire TV first: tap the name at the top");
         return false;
     }
 
     void openFireTvSettings() {
+        if (momTv) {
+            irPress(IrRemote.SETTINGS, false);
+            return;
+        }
         if (!checkPaired()) return;
         buzz();
         if (!adbReady()) {
@@ -2520,7 +2609,11 @@ public class MainActivity extends Activity {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
+    int ftvState = -1; // the client only reports changes, so keep the last one for switching back
+
     void onFireTvStatus(int state, String msg) {
+        ftvState = state;
+        if (momTv) return; // the dot is showing Mom's TV
         int color;
         switch (state) {
             case FireTvClient.ST_OK:
@@ -2542,8 +2635,7 @@ public class MainActivity extends Activity {
     }
 
     void updateTitle() {
-        String name = prefs.getString("name", null);
-        title.setText(ftv.isPaired() ? (name != null ? name : "Fire TV") : "Tap to pair Fire TV");
+        title.setText((momTv ? MOM : MY) + " ▾");
     }
 
     // ------------------------------------------------------------------ keyboard
@@ -2604,7 +2696,8 @@ public class MainActivity extends Activity {
             liveType(et.getText().toString());
             typingExec.execute(() -> {
                 try {
-                    ftv.selectNow();
+                    if (momTv) gtv.keyNow(GoogleTvClient.K_ENTER, GoogleTvClient.PRESS);
+                    else ftv.selectNow();
                 } catch (Exception e) {
                     h.post(() -> failed("OK didn't reach the TV"));
                 }
@@ -2654,7 +2747,10 @@ public class MainActivity extends Activity {
                 int deletes = have.codePointCount(p, have.length());
                 String add = want.substring(p);
                 if (deletes > 0) deleteOnTv(deletes);
-                if (!add.isEmpty()) ftv.typeNow(add);
+                if (!add.isEmpty()) {
+                    if (momTv) gtv.typeNow(add);
+                    else ftv.typeNow(add);
+                }
                 typedOnTv = want;
                 final String shown = want;
                 h.post(() -> {
@@ -2669,6 +2765,10 @@ public class MainActivity extends Activity {
 
     /** Backspace on the TV. Needs the developer connection; the Fire TV remote API has no delete. */
     void deleteOnTv(int count) throws Exception {
+        if (momTv) {
+            for (int i = 0; i < count; i++) gtv.keyNow(GoogleTvClient.K_DEL, GoogleTvClient.PRESS);
+            return;
+        }
         if (!adbReady()) {
             if (!warnedNoDelete) {
                 warnedNoDelete = true;
@@ -2684,13 +2784,17 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ settings
 
     void showSettings() {
+        if (momTv) {
+            showMomSettings();
+            return;
+        }
         boolean useDpad = prefs.getBoolean("dpadMode", false);
         boolean vib = prefs.getBoolean("vibrate", true);
         boolean volKeys = prefs.getBoolean("volKeys", true);
         boolean useSt = prefs.getBoolean("useSmartTube", true);
         String ip = prefs.getString("ip", null);
         String[] items = {
-                "Fire TV: " + (ftv.isPaired() ? prefs.getString("name", "Fire TV") + " (" + ip + ")" : "not paired"),
+                "My TV, Fire TV: " + (ftv.isPaired() ? prefs.getString("name", "Fire TV") + " (" + ip + ")" : "not paired"),
                 "Control style: " + (useDpad ? "D-Pad" : "Trackpad") + "  (tap to switch)",
                 "Vibration: " + (vib ? "On" : "Off"),
                 "Phone volume buttons change TV volume: " + (volKeys ? "On" : "Off"),
@@ -2752,13 +2856,16 @@ public class MainActivity extends Activity {
     }
 
     void showIrSetPicker() {
+        final int first = momTv ? IrRemote.TCL : 0, count = 2;
+        final String pref = momTv ? "irSetMom" : "irSet";
         final int[] chosen = {ir.getCodeSet()};
+        String[] names = java.util.Arrays.copyOfRange(IrRemote.SET_NAMES, first, first + count);
         AlertDialog d = new AlertDialog.Builder(this, R.style.DialogTheme)
-                .setTitle("Hisense IR codes")
-                .setSingleChoiceItems(IrRemote.SET_NAMES, chosen[0], (di, w) -> chosen[0] = w)
+                .setTitle(momTv ? "TCL IR codes" : "Hisense IR codes")
+                .setSingleChoiceItems(names, chosen[0] - first, (di, w) -> chosen[0] = first + w)
                 .setPositiveButton("Use this", (di, w) -> {
                     ir.setCodeSet(chosen[0]);
-                    prefs.edit().putInt("irSet", chosen[0]).apply();
+                    prefs.edit().putInt(pref, chosen[0]).apply();
                 })
                 .setNeutralButton("Test Vol +", null)
                 .setNegativeButton("Cancel", null)
@@ -2769,6 +2876,340 @@ public class MainActivity extends Activity {
             else ir.send(IrRemote.VOL_UP, chosen[0]);
         }));
         d.show();
+    }
+
+    // ------------------------------------------------------------------ Mom's TV (TCL)
+
+    static final String MY = "My TV", MOM = "Mom's TV";
+
+    // id, name, tile colour, text colour, link sent over Wi-Fi, IR button (empty = the remote has none)
+    static final String[][] MOM_APPS = {
+            {"mom.youtube", "YouTube", "#FFFFFFFF", "#FFFF0000", "https://www.youtube.com", "" + IrRemote.YOUTUBE},
+            {"mom.netflix", "NETFLIX", "#FFFFFFFF", "#FFE50914", "https://www.netflix.com/title", "" + IrRemote.NETFLIX},
+            {"mom.prime", "Prime Video", "#FF1A98FF", "#FFFFFFFF", "https://app.primevideo.com", "" + IrRemote.PRIME},
+            {"mom.disney", "Disney+", "#FF0E2D78", "#FFFFFFFF", "https://www.disneyplus.com", "" + IrRemote.DISNEY},
+    };
+
+    // Wi-Fi key for each IrRemote button, in its key order. 0 = infrared only (power works from off that way)
+    static final int[] MOM_KEYS = {
+            0, 0, GoogleTvClient.K_MUTE, GoogleTvClient.K_VOL_UP, GoogleTvClient.K_VOL_DOWN,
+            GoogleTvClient.K_CH_UP, GoogleTvClient.K_CH_DOWN, GoogleTvClient.K_UP, GoogleTvClient.K_DOWN,
+            GoogleTvClient.K_LEFT, GoogleTvClient.K_RIGHT, GoogleTvClient.K_OK, GoogleTvClient.K_BACK, 0,
+            GoogleTvClient.K_HOME, GoogleTvClient.K_MENU, GoogleTvClient.K_SETTINGS, GoogleTvClient.K_REWIND,
+            GoogleTvClient.K_PLAY_PAUSE, GoogleTvClient.K_FFWD, 0, 0, 0, 0
+    };
+
+    boolean momTv;
+    GoogleTvClient gtv;
+
+    final FireTvClient.Callback<Boolean> momResult = (ok, err) -> {
+        if (err != null && momTv) failed(err);
+    };
+
+    /** Buttons go by infrared unless Wi-Fi buttons are on in ⋮. Play/pause has no TCL infrared code. */
+    boolean momKeyGoesByWifi(int key) {
+        if (!gtv.isLinked() || MOM_KEYS[key] == 0) return false;
+        return prefs.getBoolean("momWifiButtons", false) || (key == IrRemote.PLAY_PAUSE && !ir.has(key));
+    }
+
+    /** Points every control at the chosen TV. Nothing moves; the two My TV only buttons just hide. */
+    void applyTv() {
+        ir.setCodeSet(momTv ? prefs.getInt("irSetMom", IrRemote.TCL) : prefs.getInt("irSet", 0));
+        int v = momTv ? View.INVISIBLE : View.VISIBLE;
+        moonBtn.setVisibility(v);      // Fire TV sleep
+        commentsBtn.setVisibility(v);  // SmartTube comments
+        ((GradientDrawable) statusDot.getBackground()).setColor(DIM);
+        if (!momTv) onFireTvStatus(ftvState, null);
+        updateTitle();
+        selectTab(currentTab);
+    }
+
+    void switchTv(boolean mom) {
+        if (momTv == mom) return;
+        scanSafety.run();
+        if (tvMode) setTvMode(false);
+        momTv = mom;
+        prefs.edit().putInt("tv", mom ? 1 : 0).apply();
+        applyTv();
+        if (mom) {
+            gtv.warmUp();
+            if (!gtv.isLinked() && !prefs.getBoolean("momAsked", false)) {
+                prefs.edit().putBoolean("momAsked", true).apply();
+                offerMomLink();
+            }
+        } else {
+            gtv.disconnect();
+            if (!ftv.isPaired()) {
+                showDevicePicker();
+                return;
+            }
+            ftv.warmUp();
+            if (apps == null) loadApps();
+        }
+    }
+
+    /** Tap the name at the top: the list of TVs. */
+    void showTvList() {
+        String[] items = {
+                (momTv ? "" : "✓ ") + MY + "\nFire TV and Hisense",
+                (momTv ? "✓ " : "") + MOM + "\nTCL" + (gtv.isLinked() ? ", Wi-Fi linked" : ", infrared"),
+        };
+        new AlertDialog.Builder(this, R.style.DialogTheme)
+                .setTitle("Which TV?")
+                .setItems(items, (d, w) -> switchTv(w == 1))
+                .setNeutralButton(momTv ? "Link over Wi-Fi" : "Pair Fire TV", (d, w) -> {
+                    if (momTv) findMomTv();
+                    else showDevicePicker();
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    void onMomTvState(boolean connected) {
+        if (momTv) ((GradientDrawable) statusDot.getBackground()).setColor(connected ? 0xFF43A047 : DIM);
+    }
+
+    int momScan; // key held for rewind / fast forward, 0 = none
+    boolean momScanWifi;
+    final Runnable momScanRepeat = new Runnable() {
+        @Override
+        public void run() {
+            if (momScan == 0 || momScanWifi) return;
+            if (!ir.busy()) ir.send(momScan);
+            h.postDelayed(this, 110);
+        }
+    };
+
+    /** Rewind / fast forward: tap to skip, hold to keep going. */
+    void momScanPress(boolean forward, boolean down) {
+        if (down) {
+            int key = forward ? IrRemote.FFWD : IrRemote.REWIND;
+            momScanWifi = momKeyGoesByWifi(key);
+            if (momScanWifi) {
+                buzz();
+                gtv.key(MOM_KEYS[key], GoogleTvClient.HOLD, momResult);
+            } else {
+                irPress(key, false);
+                if (!ir.available()) return;
+                h.postDelayed(momScanRepeat, 400);
+            }
+            momScan = key;
+            h.removeCallbacks(scanSafety);
+            h.postDelayed(scanSafety, 15000);
+        } else if (momScan != 0) {
+            h.removeCallbacks(momScanRepeat);
+            h.removeCallbacks(scanSafety);
+            if (momScanWifi) gtv.key(MOM_KEYS[momScan], GoogleTvClient.RELEASE, momResult);
+            momScan = 0;
+        }
+    }
+
+    /** Linked: the app's own link over Wi-Fi. Not linked: that app's button on the TCL remote, if it has one. */
+    void openMomApp(String[] app) {
+        if (gtv.isLinked()) {
+            buzz();
+            openOnMomTv(app[4], "Opening " + app[1] + "…");
+            return;
+        }
+        int key = Integer.parseInt(app[5]);
+        if (ir.available() && !ir.has(key)) failed(app[1] + " needs Wi-Fi (tap the name at the top)");
+        else irPress(key, false);
+    }
+
+    void openOnMomTv(String url, String status) {
+        showVoiceBanner(status);
+        gtv.link(url, (ok, err) -> {
+            endVoiceUi();
+            if (err != null) failed(err);
+        });
+    }
+
+    void offerMomLink() {
+        new AlertDialog.Builder(this, R.style.DialogTheme)
+                .setTitle(MOM)
+                .setMessage("The buttons work now by infrared: point the phone at the TV.\n\n"
+                        + "Linking over Wi-Fi adds voice search, typing, your YouTube channels and play/pause. "
+                        + "It works if her TV is a Google TV or Android TV.")
+                .setPositiveButton("Link over Wi-Fi", (d, w) -> findMomTv())
+                .setNegativeButton("Later", null)
+                .show();
+    }
+
+    void findMomTv() {
+        AlertDialog scanning = new AlertDialog.Builder(this, R.style.DialogTheme)
+                .setTitle("Finding " + MOM + "…")
+                .setMessage("Turn the TV on, and have this phone on the same Wi-Fi as the TV.")
+                .setNegativeButton("Enter IP instead", (d, w) -> askMomIp())
+                .create();
+        scanning.show();
+        GoogleTvDiscovery.scan(this, (list, err) -> {
+            if (!scanning.isShowing()) return;
+            scanning.dismiss();
+            List<String> labels = new ArrayList<>();
+            for (Discovery.Device d : list) labels.add("📺 " + d.name + "\n" + d.ip);
+            labels.add("Enter IP address manually…");
+            new AlertDialog.Builder(this, R.style.DialogTheme)
+                    .setTitle(list.isEmpty() ? "No Google TV found on this Wi-Fi" : "Which one is " + MOM + "?")
+                    .setItems(labels.toArray(new String[0]), (d, w) -> {
+                        if (w >= list.size()) askMomIp();
+                        else linkMomTv(list.get(w).ip);
+                    })
+                    .setNeutralButton("Search again", (d, w) -> findMomTv())
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        });
+    }
+
+    void askMomIp() {
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setHint("e.g. 192.168.1.50");
+        et.setText(prefs.getString("momIp", ""));
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.addView(et, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this, R.style.DialogTheme)
+                .setTitle(MOM + " IP address")
+                .setMessage("On the TV: Settings > Network & Internet, then select the connected Wi-Fi")
+                .setView(box)
+                .setPositiveButton("Link", (d, w) -> {
+                    String ip = et.getText().toString().trim();
+                    if (ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) linkMomTv(ip);
+                    else failed("that doesn't look like an IP address");
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    void linkMomTv(String ip) {
+        AlertDialog wait = new AlertDialog.Builder(this, R.style.DialogTheme)
+                .setTitle("Connecting…")
+                .setMessage("Asking the TV to show a code on screen.")
+                .setCancelable(false)
+                .create();
+        wait.show();
+        gtv.startLink(ip, (ok, err) -> {
+            wait.dismiss();
+            if (err != null) momLinkFailed(ip, err);
+            else askMomCode(ip);
+        });
+    }
+
+    void momLinkFailed(String ip, String err) {
+        new AlertDialog.Builder(this, R.style.DialogTheme)
+                .setTitle("Couldn't link")
+                .setMessage("Failed: " + err)
+                .setPositiveButton("Try again", (d, w) -> linkMomTv(ip))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    void askMomCode(String ip) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        et.setHint("6 letters and numbers");
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        et.setGravity(Gravity.CENTER);
+        et.setSingleLine(true);
+        box.addView(et, new LinearLayout.LayoutParams(-1, -2));
+        TextView note = new TextView(this);
+        note.setTextColor(DIM);
+        box.addView(note);
+        AlertDialog d = new AlertDialog.Builder(this, R.style.DialogTheme)
+                .setTitle("Enter the code shown on the TV")
+                .setView(box)
+                .setCancelable(false)
+                .setPositiveButton("Link", null)
+                .setNegativeButton("Cancel", (di, w) -> gtv.cancelLink())
+                .create();
+        d.setOnShowListener(x -> {
+            View go = d.getButton(AlertDialog.BUTTON_POSITIVE);
+            go.setOnClickListener(v -> {
+                go.setEnabled(false);
+                note.setText("Linking…");
+                gtv.finishLink(et.getText().toString().trim(), (ok, err) -> {
+                    if (GoogleTvClient.WRONG_CODE.equals(err)) {
+                        go.setEnabled(true);
+                        note.setText(err);
+                        return;
+                    }
+                    d.dismiss();
+                    if (err != null) {
+                        momLinkFailed(ip, err);
+                        return;
+                    }
+                    prefs.edit().putString("momIp", ip).putBoolean("momLinked", true).apply();
+                    gtv.configure(ip, true);
+                    gtv.warmUp();
+                    flash(MOM + " linked");
+                });
+            });
+            et.requestFocus();
+            InputMethodManager imm = getSystemService(InputMethodManager.class);
+            if (imm != null) imm.showSoftInput(et, InputMethodManager.SHOW_IMPLICIT);
+        });
+        d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        d.show();
+    }
+
+    void showMomSettings() {
+        boolean useDpad = prefs.getBoolean("dpadMode", false);
+        boolean vib = prefs.getBoolean("vibrate", true);
+        boolean volKeys = prefs.getBoolean("volKeys", true);
+        boolean wifi = prefs.getBoolean("momWifiButtons", false);
+        String[] items = {
+                MOM + ", Wi-Fi: " + (gtv.isLinked() ? "linked (" + gtv.getIp() + ")" : "not linked") + "  (tap to link)",
+                "Buttons go by: " + (wifi ? "Wi-Fi" : "Infrared") + "  (tap to switch)",
+                "TV IR codes: " + IrRemote.SET_NAMES[ir.getCodeSet()] + "  (tap to test/change)",
+                "IR blaster: " + (ir.available() ? "found" : "NOT found"),
+                "Control style: " + (useDpad ? "D-Pad" : "Trackpad") + "  (tap to switch)",
+                "Vibration: " + (vib ? "On" : "Off"),
+                "Phone volume buttons change TV volume: " + (volKeys ? "On" : "Off"),
+                "Voice: " + voiceStatus(),
+                "Type a YouTube search…",
+                "YouTube channels (same as holding Channels)…",
+        };
+        new AlertDialog.Builder(this, R.style.DialogTheme)
+                .setTitle(MOM + " settings")
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0:
+                            findMomTv();
+                            break;
+                        case 1:
+                            if (!wifi && !checkPaired()) break;
+                            prefs.edit().putBoolean("momWifiButtons", !wifi).apply();
+                            flash("Buttons now go by " + (wifi ? "infrared" : "Wi-Fi"));
+                            break;
+                        case 2:
+                            showIrSetPicker();
+                            break;
+                        case 4:
+                            prefs.edit().putBoolean("dpadMode", !useDpad).apply();
+                            applyControlStyle();
+                            break;
+                        case 5:
+                            prefs.edit().putBoolean("vibrate", !vib).apply();
+                            break;
+                        case 6:
+                            prefs.edit().putBoolean("volKeys", !volKeys).apply();
+                            break;
+                        case 8:
+                            if (checkPaired()) askYouTubeTyped();
+                            break;
+                        case 9:
+                            showChannelManager();
+                            break;
+                        default:
+                            break;
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
     }
 
     // ------------------------------------------------------------------ pairing
