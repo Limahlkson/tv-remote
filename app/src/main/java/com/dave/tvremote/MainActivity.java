@@ -2910,10 +2910,15 @@ public class MainActivity extends Activity {
         if (err != null && momTv) failed(err);
     };
 
-    /** Buttons go by infrared unless Wi-Fi buttons are on in ⋮. Play/pause has no TCL infrared code. */
+    /** Once the TV is linked, buttons go by Wi-Fi (no pointing) unless the IR / Wi-Fi button says otherwise. */
+    boolean momWifiButtons() {
+        return gtv.isLinked() && prefs.getBoolean("momWifiButtons", true);
+    }
+
+    /** Power, Input and the app buttons are always infrared. Play/pause has no TCL infrared code. */
     boolean momKeyGoesByWifi(int key) {
         if (!gtv.isLinked() || MOM_KEYS[key] == 0) return false;
-        return prefs.getBoolean("momWifiButtons", false) || (key == IrRemote.PLAY_PAUSE && !ir.has(key));
+        return momWifiButtons() || (key == IrRemote.PLAY_PAUSE && !ir.has(key));
     }
 
     /** Points every control at the chosen TV. Nothing moves; the two My TV only buttons just hide. */
@@ -2932,7 +2937,7 @@ public class MainActivity extends Activity {
 
     /** The switch shows the way buttons go now: IR (grey) or Wi-Fi (blue). */
     void showMomWay() {
-        boolean wifi = gtv.isLinked() && prefs.getBoolean("momWifiButtons", false);
+        boolean wifi = momWifiButtons();
         momWayBtn.text(wifi ? "Wi-Fi" : "IR").setFill(wifi ? 0xFF1E6FC4 : BTN);
     }
 
@@ -2940,7 +2945,7 @@ public class MainActivity extends Activity {
         buzz();
         if (!checkPaired()) return; // Wi-Fi needs the link first
         scanSafety.run(); // let go of rewind / fast forward the way it was pressed
-        boolean wifi = !prefs.getBoolean("momWifiButtons", false);
+        boolean wifi = !momWifiButtons();
         prefs.edit().putBoolean("momWifiButtons", wifi).apply();
         showMomWay();
         flash("Buttons now go by " + (wifi ? "Wi-Fi" : "infrared"));
@@ -3050,7 +3055,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this, R.style.DialogTheme)
                 .setTitle(MOM)
                 .setMessage("The buttons work now by infrared: point the phone at the TV.\n\n"
-                        + "Linking over Wi-Fi adds voice search, typing, your YouTube channels and play/pause. "
+                        + "Linking over Wi-Fi means no pointing, and adds voice search, typing, your YouTube channels and play/pause. "
                         + "It works if her TV is a Google TV or Android TV.")
                 .setPositiveButton("Link over Wi-Fi", (d, w) -> findMomTv())
                 .setNegativeButton("Later", null)
@@ -3164,7 +3169,8 @@ public class MainActivity extends Activity {
                         momLinkFailed(ip, err);
                         return;
                     }
-                    prefs.edit().putString("momIp", ip).putBoolean("momLinked", true).apply();
+                    prefs.edit().putString("momIp", ip).putBoolean("momLinked", true)
+                            .putBoolean("momWifiButtons", true).apply();
                     gtv.configure(ip, true);
                     gtv.warmUp();
                     showMomWay();
@@ -3183,7 +3189,7 @@ public class MainActivity extends Activity {
         boolean useDpad = prefs.getBoolean("dpadMode", false);
         boolean vib = prefs.getBoolean("vibrate", true);
         boolean volKeys = prefs.getBoolean("volKeys", true);
-        boolean wifi = prefs.getBoolean("momWifiButtons", false);
+        boolean wifi = momWifiButtons();
         String[] items = {
                 MOM + ", Wi-Fi: " + (gtv.isLinked() ? "linked (" + gtv.getIp() + ")" : "not linked") + "  (tap to link)",
                 "Buttons go by: " + (wifi ? "Wi-Fi" : "Infrared") + "  (tap to switch)",

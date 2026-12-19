@@ -158,7 +158,9 @@ public class GoogleTvClient {
 
     // blocking versions, for the typing thread
     public void keyNow(int code, int direction) throws Exception {
-        connected().send(new Pb().msg(10, new Pb().num(1, code).num(2, direction)));
+        Conn c = connected();
+        if ((c.active & 2) == 0) throw new IOException("the TV won't take buttons over Wi-Fi. Tap Wi-Fi to use IR");
+        c.send(new Pb().msg(10, new Pb().num(1, code).num(2, direction)));
     }
 
     /** Puts text into the TV's text box at the cursor. */
@@ -317,7 +319,7 @@ public class GoogleTvClient {
             }
         }
 
-        int active = FEATURES;
+        volatile int active = FEATURES;
         boolean haveIme, haveField;
 
         void send(Pb m) throws IOException {
