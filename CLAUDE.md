@@ -14,7 +14,7 @@ Amazon's Fire TV remote and an IR remote for his Hisense TV. Since v1.0.26 it al
   (`showStatus` / `showVoiceBanner` green, `failed` red, TV-menu amber, `flash` short green).
 - When a TV-side route keeps failing, ask for **his manual remote sequence** and implement exactly
   that. His sequences have worked every time; my guesses often didn't.
-- Last version sent: **v1.0.26**. Comments button confirmed working in v1.0.24.
+- Last version sent: **v1.0.27**. Comments button confirmed working in v1.0.24.
 - v1.0.25 added (not yet confirmed by Dave): header status bar, new reorder, tile colours, swap button,
   share-to-add errors now visible (they were hidden by the 1.5 s toast throttle).
 
@@ -25,6 +25,9 @@ Amazon's Fire TV remote and an IR remote for his Hisense TV. Since v1.0.26 it al
 - Optional Wi-Fi link (`GoogleTvClient.java`, prefs `momIp`, `momLinked`, `gtvKey`, `gtvCert`): mic, typing,
   channels, app tiles, play/pause. ⋮ has a switch to send all buttons by Wi-Fi (`momWifiButtons`); power and
   Input are always IR. Google TV only: a Roku TCL would need Roku's own API (port 8060), not written.
+- v1.0.27: round IR / Wi-Fi button (`momWayBtn`) in the Comments spot switches how Mom's buttons are sent.
+- OPEN: Dave says after a voice search over a playing video the results show but OK won't open one. Cause not
+  known. Asked him whether OK works in IR or Wi-Fi mode, and for the sequence on the TCL's own remote.
 - Mom's mic tap opens a type-a-search box; hold = speech. Moon and comments buttons hide on Mom's TV.
 - Tested against a simulated TV made from tronikos/androidtvremote2's message files, never on a real TCL.
 

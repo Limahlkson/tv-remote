@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
     FrameLayout padArea;
     Widgets.TouchPad trackpad;
     Widgets.Dpad dpad;
-    Widgets.CircleButton backBtn, moonBtn, commentsBtn;
+    Widgets.CircleButton backBtn, moonBtn, commentsBtn, momWayBtn;
     LinearLayout tabContent;
     TextView[] tabViews = new TextView[3];
     int currentTab = 1;
@@ -328,6 +328,10 @@ public class MainActivity extends Activity {
         comLp.topMargin = micLp.topMargin + side + dp(10);
         comLp.setMarginEnd(columnEnd);
         padArea.addView(comments, comLp);
+        // Mom's TV: infrared / Wi-Fi switch, in the place Comments has on My TV
+        momWayBtn = new Widgets.CircleButton(this, Icons.NONE, BTN, 0xFFFFFFFF).text("IR")
+                .action(this::switchMomWay, false);
+        padArea.addView(momWayBtn, new FrameLayout.LayoutParams(comLp));
         Widgets.CircleButton home = new Widgets.CircleButton(this, Icons.HOME, ORANGE, 0xFFFFFFFF).ring(CARD, ring)
                 .iconScale(0.36f).action(this::homePressed, false);
         padArea.addView(home, cornerLp(corner + dp(6), Gravity.BOTTOM | Gravity.END));
@@ -2918,10 +2922,28 @@ public class MainActivity extends Activity {
         int v = momTv ? View.INVISIBLE : View.VISIBLE;
         moonBtn.setVisibility(v);      // Fire TV sleep
         commentsBtn.setVisibility(v);  // SmartTube comments
+        momWayBtn.setVisibility(momTv ? View.VISIBLE : View.INVISIBLE);
+        showMomWay();
         ((GradientDrawable) statusDot.getBackground()).setColor(DIM);
         if (!momTv) onFireTvStatus(ftvState, null);
         updateTitle();
         selectTab(currentTab);
+    }
+
+    /** The switch shows the way buttons go now: IR (grey) or Wi-Fi (blue). */
+    void showMomWay() {
+        boolean wifi = gtv.isLinked() && prefs.getBoolean("momWifiButtons", false);
+        momWayBtn.text(wifi ? "Wi-Fi" : "IR").setFill(wifi ? 0xFF1E6FC4 : BTN);
+    }
+
+    void switchMomWay() {
+        buzz();
+        if (!checkPaired()) return; // Wi-Fi needs the link first
+        scanSafety.run(); // let go of rewind / fast forward the way it was pressed
+        boolean wifi = !prefs.getBoolean("momWifiButtons", false);
+        prefs.edit().putBoolean("momWifiButtons", wifi).apply();
+        showMomWay();
+        flash("Buttons now go by " + (wifi ? "Wi-Fi" : "infrared"));
     }
 
     void switchTv(boolean mom) {
@@ -3145,6 +3167,7 @@ public class MainActivity extends Activity {
                     prefs.edit().putString("momIp", ip).putBoolean("momLinked", true).apply();
                     gtv.configure(ip, true);
                     gtv.warmUp();
+                    showMomWay();
                     flash(MOM + " linked");
                 });
             });
@@ -3181,9 +3204,7 @@ public class MainActivity extends Activity {
                             findMomTv();
                             break;
                         case 1:
-                            if (!wifi && !checkPaired()) break;
-                            prefs.edit().putBoolean("momWifiButtons", !wifi).apply();
-                            flash("Buttons now go by " + (wifi ? "infrared" : "Wi-Fi"));
+                            switchMomWay();
                             break;
                         case 2:
                             showIrSetPicker();
