@@ -14,7 +14,7 @@ Amazon's Fire TV remote and an IR remote for his Hisense TV. Since v1.0.26 it al
   (`showStatus` / `showVoiceBanner` green, `failed` red, TV-menu amber, `flash` short green).
 - When a TV-side route keeps failing, ask for **his manual remote sequence** and implement exactly
   that. His sequences have worked every time; my guesses often didn't.
-- Last version sent: **v1.0.28**. Comments button confirmed working in v1.0.24.
+- Last version sent: **v1.0.29**. Comments button confirmed working in v1.0.24.
 - v1.0.25 added (not yet confirmed by Dave): header status bar, new reorder, tile colours, swap button,
   share-to-add errors now visible (they were hidden by the 1.5 s toast throttle).
 
@@ -51,6 +51,9 @@ Amazon's Fire TV remote and an IR remote for his Hisense TV. Since v1.0.26 it al
   he had to add himself as a test user).
 - `TvScreen.java`: uiautomator screen reading. No longer used by comments (it was unreliable).
 - `GoogleTvClient.java`, `GoogleTvDiscovery.java`: Mom's TV over Wi-Fi.
+- `SettingsSheet.java` (v1.0.29): the ⋮ settings page (cards, switches, side-by-side choices, stepper). Rows are
+  listed in `MainActivity.fillSettings`, one page with My TV / Mom's TV at the top. It covers the status bar, so
+  `failed` and `flash` also show under its title. Close it before anything that needs the trackpad.
 - `Widgets.java`, `Icons.java`, `Discovery.java`.
 
 ## What each control does now

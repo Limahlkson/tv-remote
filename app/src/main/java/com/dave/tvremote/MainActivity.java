@@ -1311,6 +1311,7 @@ public class MainActivity extends Activity {
     /** Short green message in the status bar that goes by itself. */
     void flash(String text) {
         showStatus(text, GREEN, ST_FLASH);
+        if (sheet != null) sheet.message(text, false);
         h.postDelayed(clearFailed, 2500);
     }
 
@@ -1349,6 +1350,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (voice != null) voice.stop();
+        if (sheet != null) sheet.close();
         super.onDestroy();
     }
 
@@ -1692,6 +1694,7 @@ public class MainActivity extends Activity {
         micBtn.setFill(0xFFCC0000);
         showStatus("Failed: " + why, RED, ST_FAILED);
         h.postDelayed(clearFailed, 5000);
+        if (sheet != null) sheet.message("Failed: " + why, true); // so does the settings page
         if (liveStatus != null) liveStatus.setText("Failed: " + why); // keyboard box covers the bar
     }
 
@@ -2584,20 +2587,6 @@ public class MainActivity extends Activity {
         });
     }
 
-    void pickCommentsPosition() {
-        String[] opts = new String[12];
-        for (int i = 0; i < 12; i++) opts[i] = (i + 1) + (i == 7 ? "  (SmartTube default)" : "");
-        new AlertDialog.Builder(this, R.style.DialogTheme)
-                .setTitle("Comments is which button along the player controls? (play/pause = 1)")
-                .setSingleChoiceItems(opts, prefs.getInt("commentsPos", 8) - 1, (d, w) -> {
-                    prefs.edit().putInt("commentsPos", w + 1).apply();
-                    d.dismiss();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-
     void buzz() {
         if (!prefs.getBoolean("vibrate", true) || vibrator == null) return;
         try {
@@ -2787,99 +2776,88 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ settings
 
+    SettingsSheet sheet;
+
     void showSettings() {
-        if (momTv) {
-            showMomSettings();
-            return;
-        }
-        boolean useDpad = prefs.getBoolean("dpadMode", false);
-        boolean vib = prefs.getBoolean("vibrate", true);
-        boolean volKeys = prefs.getBoolean("volKeys", true);
-        boolean useSt = prefs.getBoolean("useSmartTube", true);
-        String ip = prefs.getString("ip", null);
-        String[] items = {
-                "My TV, Fire TV: " + (ftv.isPaired() ? prefs.getString("name", "Fire TV") + " (" + ip + ")" : "not paired"),
-                "Control style: " + (useDpad ? "D-Pad" : "Trackpad") + "  (tap to switch)",
-                "Vibration: " + (vib ? "On" : "Off"),
-                "Phone volume buttons change TV volume: " + (volKeys ? "On" : "Off"),
-                "TV IR codes: " + (ir.getCodeSet() == 0 ? "Set A" : "Set B") + "  (tap to test/change)",
-                "IR blaster: " + (ir.available() ? "found" : "NOT found"),
-                "Voice search opens: " + (useSt ? "SmartTube" : "YouTube app") + "  (tap to switch)",
-                "SmartTube app: " + smartTubeLabel(),
-                "Voice: " + voiceStatus(),
-                "Type a search instead of speaking…",
-                "YouTube channels (same as holding Channels)…",
-                "Direct links to channels (ADB): " + (prefs.getBoolean("adbOk", false) ? "working" : "not connected yet")
-                        + "  (tap for setup)",
-                "Comments button position in the player: " + prefs.getInt("commentsPos", 8),
-        };
-        new AlertDialog.Builder(this, R.style.DialogTheme)
-                .setTitle("Remote settings")
-                .setItems(items, (d, which) -> {
-                    switch (which) {
-                        case 0:
-                            showDevicePicker();
-                            break;
-                        case 1:
-                            prefs.edit().putBoolean("dpadMode", !useDpad).apply();
-                            applyControlStyle();
-                            break;
-                        case 2:
-                            prefs.edit().putBoolean("vibrate", !vib).apply();
-                            break;
-                        case 3:
-                            prefs.edit().putBoolean("volKeys", !volKeys).apply();
-                            break;
-                        case 4:
-                            showIrSetPicker();
-                            break;
-                        case 6:
-                            prefs.edit().putBoolean("useSmartTube", !useSt).apply();
-                            break;
-                        case 7:
-                            pickSmartTubeApp();
-                            break;
-                        case 9:
-                            if (checkPaired()) askYouTubeTyped();
-                            break;
-                        case 10:
-                            showChannelManager();
-                            break;
-                        case 11:
-                            showAdbSetup();
-                            break;
-                        case 12:
-                            pickCommentsPosition();
-                            break;
-                        default:
-                            break;
-                    }
-                })
-                .setNegativeButton("Close", null)
-                .show();
+        if (sheet != null) return;
+        sheet = new SettingsSheet(this, this::buzz, this::fillSettings, () -> sheet = null);
+        sheet.show();
     }
 
-    void showIrSetPicker() {
-        final int first = momTv ? IrRemote.TCL : 0, count = 2;
-        final String pref = momTv ? "irSetMom" : "irSet";
-        final int[] chosen = {ir.getCodeSet()};
-        String[] names = java.util.Arrays.copyOfRange(IrRemote.SET_NAMES, first, first + count);
-        AlertDialog d = new AlertDialog.Builder(this, R.style.DialogTheme)
-                .setTitle(momTv ? "TCL IR codes" : "Hisense IR codes")
-                .setSingleChoiceItems(names, chosen[0] - first, (di, w) -> chosen[0] = first + w)
-                .setPositiveButton("Use this", (di, w) -> {
-                    ir.setCodeSet(chosen[0]);
-                    prefs.edit().putInt(pref, chosen[0]).apply();
-                })
-                .setNeutralButton("Test Vol +", null)
-                .setNegativeButton("Cancel", null)
-                .create();
-        d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-            buzz();
-            if (!ir.available()) toast("IR blaster not available");
-            else ir.send(IrRemote.VOL_UP, chosen[0]);
-        }));
-        d.show();
+    /** Everything on the settings page, for whichever TV is picked at the top of it. */
+    void fillSettings(SettingsSheet s) {
+        s.bigChoice(new String[]{MY, MOM}, () -> momTv ? 1 : 0, w -> {
+            switchTv(w == 1);
+            h.post(() -> {
+                if (sheet == s) s.rebuild();
+            });
+        });
+
+        s.section("Connection");
+        boolean irOk = ir.available();
+        if (momTv) {
+            boolean linked = gtv.isLinked();
+            s.open(Icons.WIFI, "Wi-Fi link", linked ? "Linked (" + gtv.getIp() + ")" : "Not linked. Tap to set up",
+                    linked ? SettingsSheet.GOOD : SettingsSheet.WARN, this::findMomTv);
+            s.choice(Icons.INFRARED, "Send buttons by", "Infrared needs the phone pointed at the TV",
+                    new String[]{"Infrared", "Wi-Fi"}, () -> momWifiButtons() ? 1 : 0, w -> switchMomWay());
+        } else {
+            boolean paired = ftv.isPaired(), links = prefs.getBoolean("adbOk", false);
+            s.open(Icons.TV, "Fire TV", paired ? prefs.getString("name", "Fire TV") + " (" + ftv.getIp() + ")"
+                    : "Not paired. Tap to pair", paired ? SettingsSheet.GOOD : SettingsSheet.WARN, this::showDevicePicker);
+            s.open(Icons.WIFI, "Direct links (ADB)", links ? "Working" : "Not connected. Tap to set up",
+                    links ? SettingsSheet.GOOD : SettingsSheet.WARN, () -> {
+                        s.close(); // setting it up needs the trackpad
+                        showAdbSetup();
+                    });
+        }
+        final int firstSet = momTv ? IrRemote.TCL : 0;
+        s.choice(Icons.POWER, "TV remote codes",
+                irOk ? "TV ignoring the phone? Try the other one" : "This phone's infrared wasn't found",
+                momTv ? new String[]{"TCL Google TV", "TCL Roku TV"} : new String[]{"Hisense A", "Hisense B"},
+                () -> ir.getCodeSet() - firstSet, w -> {
+                    ir.setCodeSet(firstSet + w);
+                    prefs.edit().putInt(momTv ? "irSetMom" : "irSet", firstSet + w).apply();
+                }, "Test vol +", () -> {
+                    if (ir.send(IrRemote.VOL_UP)) s.message("Sent volume up. Did the TV change?", false);
+                    else s.message("Failed: this phone's infrared isn't available", true);
+                });
+
+        s.section("Controls");
+        s.choice(Icons.PAD, "Pad style", null, new String[]{"Trackpad", "D-pad"},
+                () -> prefs.getBoolean("dpadMode", false) ? 1 : 0, w -> {
+                    prefs.edit().putBoolean("dpadMode", w == 1).apply();
+                    applyControlStyle();
+                });
+        s.toggle(Icons.PHONE, "Phone volume buttons", "They change the TV's volume while the app is open",
+                () -> prefs.getBoolean("volKeys", true), on -> prefs.edit().putBoolean("volKeys", on).apply());
+        s.toggle(Icons.VIBRATE, "Vibration", "A small buzz on each press",
+                () -> prefs.getBoolean("vibrate", true), on -> prefs.edit().putBoolean("vibrate", on).apply());
+
+        s.section("YouTube and voice");
+        s.open(Icons.SEARCH, "Type a search", "Opens the results on the TV", SettingsSheet.DIM, () -> {
+            s.close();
+            if (checkPaired()) askYouTubeTyped();
+        });
+        s.open(Icons.PLAY, "Favourite channels", "Same as holding the Channels tab", SettingsSheet.DIM, () -> {
+            s.close();
+            showChannelManager();
+        });
+        if (!momTv) {
+            s.choice(Icons.MIC, "Voice search opens", null, new String[]{"SmartTube", "YouTube"},
+                    () -> searchUsesSmartTube() ? 0 : 1, w -> {
+                        prefs.edit().putBoolean("useSmartTube", w == 0).apply();
+                    });
+            s.open(Icons.TV, "SmartTube app", smartTubeLabel(), SettingsSheet.DIM, this::pickSmartTubeApp);
+            s.stepper(Icons.COMMENTS, "Comments button", "Its place in the player. Play/pause is 1, usual is 8", 1, 12,
+                    () -> prefs.getInt("commentsPos", 8), n -> prefs.edit().putInt("commentsPos", n).apply());
+        }
+        String speech = voiceStatus();
+        speech = Character.toUpperCase(speech.charAt(0)) + speech.substring(1);
+        boolean voiceBad = voice.state() != VoiceEngine.READY && voice.state() != VoiceEngine.LOADING;
+        s.info(Icons.MIC, "Speech on this phone", speech, voiceBad ? SettingsSheet.BAD : SettingsSheet.DIM);
+
+        s.footer("TV Remote v1.0." + appVersion());
     }
 
     // ------------------------------------------------------------------ Mom's TV (TCL)
@@ -3183,60 +3161,6 @@ public class MainActivity extends Activity {
         });
         d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         d.show();
-    }
-
-    void showMomSettings() {
-        boolean useDpad = prefs.getBoolean("dpadMode", false);
-        boolean vib = prefs.getBoolean("vibrate", true);
-        boolean volKeys = prefs.getBoolean("volKeys", true);
-        boolean wifi = momWifiButtons();
-        String[] items = {
-                MOM + ", Wi-Fi: " + (gtv.isLinked() ? "linked (" + gtv.getIp() + ")" : "not linked") + "  (tap to link)",
-                "Buttons go by: " + (wifi ? "Wi-Fi" : "Infrared") + "  (tap to switch)",
-                "TV IR codes: " + IrRemote.SET_NAMES[ir.getCodeSet()] + "  (tap to test/change)",
-                "IR blaster: " + (ir.available() ? "found" : "NOT found"),
-                "Control style: " + (useDpad ? "D-Pad" : "Trackpad") + "  (tap to switch)",
-                "Vibration: " + (vib ? "On" : "Off"),
-                "Phone volume buttons change TV volume: " + (volKeys ? "On" : "Off"),
-                "Voice: " + voiceStatus(),
-                "Type a YouTube search…",
-                "YouTube channels (same as holding Channels)…",
-        };
-        new AlertDialog.Builder(this, R.style.DialogTheme)
-                .setTitle(MOM + " settings")
-                .setItems(items, (d, which) -> {
-                    switch (which) {
-                        case 0:
-                            findMomTv();
-                            break;
-                        case 1:
-                            switchMomWay();
-                            break;
-                        case 2:
-                            showIrSetPicker();
-                            break;
-                        case 4:
-                            prefs.edit().putBoolean("dpadMode", !useDpad).apply();
-                            applyControlStyle();
-                            break;
-                        case 5:
-                            prefs.edit().putBoolean("vibrate", !vib).apply();
-                            break;
-                        case 6:
-                            prefs.edit().putBoolean("volKeys", !volKeys).apply();
-                            break;
-                        case 8:
-                            if (checkPaired()) askYouTubeTyped();
-                            break;
-                        case 9:
-                            showChannelManager();
-                            break;
-                        default:
-                            break;
-                    }
-                })
-                .setNegativeButton("Close", null)
-                .show();
     }
 
     // ------------------------------------------------------------------ pairing

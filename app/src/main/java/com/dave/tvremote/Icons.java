@@ -9,7 +9,8 @@ import android.graphics.RectF;
 public final class Icons {
     public static final int NONE = 0, POWER = 1, MENU = 2, GEAR = 3, INPUT = 4, MUTE = 5, KEYBOARD = 6,
             BACK = 7, HOME = 8, MOON = 9, MORE = 10, PLAY_PAUSE = 11, REWIND = 12, FFWD = 13, TV = 14,
-            CHEV_UP = 15, CHEV_DOWN = 16, PLUS = 17, MINUS = 18, EXIT = 19, MIC = 20, COMMENTS = 21, SWAP = 22;
+            CHEV_UP = 15, CHEV_DOWN = 16, PLUS = 17, MINUS = 18, EXIT = 19, MIC = 20, COMMENTS = 21, SWAP = 22, CHEV_RIGHT = 23, CLOSE = 24,
+            WIFI = 25, INFRARED = 26, PHONE = 27, VIBRATE = 28, SEARCH = 29, PLAY = 30, PAD = 31;
 
     private static final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -203,6 +204,57 @@ public final class Icons {
                 c.drawLine(cx - u, y2, cx - u + hd, y2 + hd, stroke);
                 break;
             }
+            case CHEV_RIGHT:
+                p.moveTo(cx - u * 0.5f, cy - u);
+                p.lineTo(cx + u * 0.5f, cy);
+                p.lineTo(cx - u * 0.5f, cy + u);
+                c.drawPath(p, stroke);
+                break;
+            case CLOSE:
+                c.drawLine(cx - u, cy - u, cx + u, cy + u, stroke);
+                c.drawLine(cx + u, cy - u, cx - u, cy + u, stroke);
+                break;
+            case WIFI:
+                for (int i = 1; i <= 3; i++) {
+                    float r = u * 0.5f * i;
+                    c.drawArc(new RectF(cx - r, cy + u * 0.75f - r, cx + r, cy + u * 0.75f + r), -135, 90, false, stroke);
+                }
+                c.drawCircle(cx, cy + u * 0.75f, u * 0.14f, fill);
+                break;
+            case INFRARED:
+                for (int i = 1; i <= 3; i++) {
+                    float r = u * 0.55f * i;
+                    c.drawArc(new RectF(cx - u * 0.8f - r, cy - r, cx - u * 0.8f + r, cy + r), -40, 80, false, stroke);
+                }
+                c.drawCircle(cx - u * 0.8f, cy, u * 0.2f, fill);
+                break;
+            case PHONE:
+                c.drawRoundRect(new RectF(cx - u * 0.6f, cy - u, cx + u * 0.6f, cy + u), u * 0.22f, u * 0.22f, stroke);
+                c.drawLine(cx - u * 0.15f, cy + u * 0.65f, cx + u * 0.15f, cy + u * 0.65f, stroke);
+                break;
+            case VIBRATE:
+                c.drawRoundRect(new RectF(cx - u * 0.42f, cy - u * 0.85f, cx + u * 0.42f, cy + u * 0.85f),
+                        u * 0.18f, u * 0.18f, stroke);
+                c.drawLine(cx - u, cy - u * 0.4f, cx - u, cy + u * 0.4f, stroke);
+                c.drawLine(cx + u, cy - u * 0.4f, cx + u, cy + u * 0.4f, stroke);
+                break;
+            case SEARCH:
+                c.drawCircle(cx - u * 0.2f, cy - u * 0.2f, u * 0.68f, stroke);
+                c.drawLine(cx + u * 0.32f, cy + u * 0.32f, cx + u * 0.95f, cy + u * 0.95f, stroke);
+                break;
+            case PLAY:
+                c.drawRoundRect(new RectF(cx - u, cy - u * 0.75f, cx + u, cy + u * 0.75f), u * 0.3f, u * 0.3f, stroke);
+                p.moveTo(cx - u * 0.25f, cy - u * 0.35f);
+                p.lineTo(cx + u * 0.4f, cy);
+                p.lineTo(cx - u * 0.25f, cy + u * 0.35f);
+                p.close();
+                c.drawPath(p, fill);
+                break;
+            case PAD:
+                c.drawRoundRect(new RectF(cx - u * 0.9f, cy - u * 0.9f, cx + u * 0.9f, cy + u * 0.9f),
+                        u * 0.35f, u * 0.35f, stroke);
+                c.drawCircle(cx, cy, u * 0.25f, fill);
+                break;
             case EXIT:
                 c.drawLine(cx - u * 0.6f, cy - u * 0.6f, cx + u * 0.6f, cy + u * 0.6f, stroke);
                 c.drawLine(cx - u * 0.6f, cy + u * 0.6f, cx + u * 0.6f, cy - u * 0.6f, stroke);
